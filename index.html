@@ -1,0 +1,316 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ghost Station Horror Games</title>
+<style>
+body{background:#090d16;color:white;font-family:Arial;padding:15px}
+button{background:#28394d;color:white;padding:12px;border:1px solid #78869b;border-radius:8px;cursor:pointer;margin:4px}
+button:hover{background:#a32640}
+.panel{background:#172334;padding:15px;border-radius:12px;margin:12px 0}
+.hidden{display:none}
+h1{color:#ff7184}
+.big{font-size:30px;font-weight:bold}
+.food{display:inline-block}
+.customer{padding:12px;border:2px solid;border-radius:8px;margin:5px}
+#plot{height:220px;background:#142b39;position:relative;cursor:crosshair;border:2px solid #708399}
+#target{position:absolute;width:20px;height:20px;background:orange;border:3px solid yellow;border-radius:50%;transform:translate(-50%,-50%)}
+#status{color:#ff7184;font-weight:bold}
+</style>
+</head>
+<body>
+
+<h1>👻 GHOST STATION</h1>
+<p>Two cursed horror survival games. Levels 1–100.</p>
+
+<button onclick="show('restaurant')">🍽️ Ghost Restaurant</button>
+<button onclick="show('vlogger')">📹 Viral Vlogger</button>
+
+<div id="restaurant" class="panel">
+<h2>🚂 Ghost Train Restaurant</h2>
+<div>Level: <span id="rl">1</span>/100</div>
+<div>Coins: ₱<span id="coins">0</span></div>
+<div class="big" id="rtimer">5.0</div>
+<p>Serve every customer before the train departs!</p>
+<div id="customers"></div>
+<h3>🍳 MENU</h3>
+<div id="menu"></div>
+<p id="rstatus">Press START!</p>
+<button onclick="startRestaurant()">START ROUND</button>
+</div>
+
+<div id="vlogger" class="panel hidden">
+<h2>📹 Ghost Train Vlogger</h2>
+<div>Level: <span id="vl">1</span>/100</div>
+<div>Lives: <span id="lives">❤️❤️❤️</span></div>
+<div class="big" id="vtimer">3.00</div>
+<p>Views: <span id="views">100000</span></p>
+<p>Target: <span id="targetnumber">250000</span></p>
+<p id="vstatus">Hover over the exact golden plot!</p>
+<div id="plot">
+<div id="target"></div>
+</div>
+<button onclick="startVlogger()">START VLOGGER CHALLENGE</button>
+</div>
+
+<div class="panel">
+<h3>🏆 SAVED HIGH SCORES</h3>
+<p id="history">Loading...</p>
+</div>
+
+<script>
+let restaurantLevel=1;
+let vloggerLevel=1;
+let coins=0;
+let lives=3;
+let timer=5;
+let vtimer=3;
+let running=false;
+let orders=[];
+let served=0;
+let selectedCustomer=0;
+let views=100000;
+let targetNumber=250000;
+let plotX=.5,plotY=.5;
+let hovering=false;
+
+const foods=[
+{name:"Ghost Burger",emoji:"🍔",price:15,color:"#ffae42"},
+{name:"Cursed Pizza",emoji:"🍕",price:20,color:"#ff6969"},
+{name:"Soul Noodles",emoji:"🍜",price:25,color:"#66baff"},
+{name:"Inferno Coffee",emoji:"☕",price:10,color:"#c18cff"},
+{name:"Reaper Sushi",emoji:"🍣",price:30,color:"#5ce0a0"},
+{name:"Phantom Cake",emoji:"🍰",price:35,color:"#ff91c8"}
+];
+
+function show(game){
+document.getElementById("restaurant").classList.add("hidden");
+document.getElementById("vlogger").classList.add("hidden");
+document.getElementById(game).classList.remove("hidden");
+running=false;
+}
+
+function beep(freq=500){
+try{
+let ctx=new AudioContext();
+let oscillator=ctx.createOscillator();
+let gain=ctx.createGain();
+oscillator.frequency.value=freq;
+gain.gain.value=.06;
+oscillator.connect(gain);
+gain.connect(ctx.destination);
+oscillator.start();
+gain.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.2);
+oscillator.stop(ctx.currentTime+.2);
+}catch(e){}
+}
+
+function speak(message){
+if("speechSynthesis" in window){
+speechSynthesis.cancel();
+let voice=new SpeechSynthesisUtterance(message);
+voice.pitch=.6;
+voice.rate=.9;
+speechSynthesis.speak(voice);
+}
+}
+
+function save(){
+localStorage.setItem("ghostRestaurantLevel",restaurantLevel);
+localStorage.setItem("ghostVloggerLevel",vloggerLevel);
+localStorage.setItem("ghostCoins",coins);
+localStorage.setItem("ghostLives",lives);
+updateHistory();
+}
+
+function updateHistory(){
+document.getElementById("history").innerHTML=
+"Restaurant Best: "+restaurantLevel+
+"<br>Vlogger Best: "+vloggerLevel+
+"<br>Coins: ₱"+coins;
+}
+
+function renderRestaurant(){
+document.getElementById("rl").textContent=restaurantLevel;
+document.getElementById("coins").textContent=coins;
+
+let count=Math.min(1+Math.floor((restaurantLevel-1)/2),10);
+let available=foods.slice(0,Math.min(3+Math.floor((restaurantLevel-1)/2),6));
+
+orders=Array.from({length:count},()=>{
+let f=available[Math.floor(Math.random()*available.length)];
+return {food:f,done:false};
+});
+
+served=0;
+selectedCustomer=0;
+
+let customerHTML="";
+orders.forEach((o,i)=>{
+customerHTML+=`
+<div class="customer" style="border-color:${o.food.color}">
+Customer ${i+1}<br>
+${o.food.emoji} ${o.food.name}<br>
+<span style="color:${o.food.color}">ORDER COLOR</span>
+</div>`;
+});
+
+document.getElementById("customers").innerHTML=customerHTML;
+
+document.getElementById("menu").innerHTML=available.map((f,i)=>`
+<button style="border-color:${f.color}" onclick="serve(${foods.indexOf(f)})">
+${f.emoji} ${f.name}<br>₱${f.price+restaurantLevel*2}
+</button>`).join("");
+}
+
+function startRestaurant(){
+running=true;
+timer=5;
+renderRestaurant();
+document.getElementById("rstatus").textContent="TRAIN DEPARTING! SERVE FAST!";
+let last=performance.now();
+
+function tick(now){
+if(!running)return;
+timer-=(now-last)/1000;
+last=now;
+document.getElementById("rtimer").textContent=Math.max(0,timer).toFixed(1);
+
+if(timer<=0){
+running=false;
+beep(100);
+speak("The Grim Reaper has arrived. You failed.");
+document.getElementById("rstatus").textContent=
+"💀 GAME OVER! Customers left behind!";
+return;
+}
+requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+}
+
+function serve(index){
+if(!running)return;
+let customer=orders.find(o=>!o.done);
+if(!customer)return;
+
+let price=foods[index].price+restaurantLevel*2;
+
+if(customer.food===foods[index]){
+customer.done=true;
+served++;
+coins+=price;
+timer=Math.min(12,timer+1);
+beep(750);
+document.getElementById("rstatus").textContent=
+"CORRECT! +1 SECOND +₱"+price;
+}else{
+timer-=1;
+coins=Math.max(0,coins-price);
+beep(120);
+document.getElementById("rstatus").textContent=
+"WRONG! -1 SECOND -₱"+price;
+}
+
+save();
+document.getElementById("coins").textContent=coins;
+document.getElementById("customers").children[
+orders.indexOf(customer)
+].style.opacity=customer.done?".3":"1";
+
+if(served===orders.length){
+running=false;
+restaurantLevel++;
+save();
+document.getElementById("rstatus").textContent="🚂 SURVIVED! LEVEL UP!";
+speak("You survived. Next level.");
+}
+}
+
+function startVlogger(){
+running=true;
+vtimer=3;
+hovering=false;
+views=100000+Math.floor(Math.random()*100000);
+targetNumber=views+Math.floor(Math.random()*200000)+10000;
+
+plotX=.1+Math.random()*.8;
+plotY=.15+Math.random()*.7;
+
+let target=document.getElementById("target");
+target.style.left=(plotX*100)+"%";
+target.style.top=(plotY*100)+"%";
+
+document.getElementById("targetnumber").textContent=targetNumber;
+document.getElementById("vstatus").textContent="FIND THE EXACT GOLDEN PLOT!";
+let last=performance.now();
+
+function tick(now){
+if(!running)return;
+let dt=Math.min((now-last)/1000,.1);
+last=now;
+
+vtimer-=dt;
+views+=Math.floor((vloggerLevel*22000+40000)*dt);
+
+document.getElementById("vtimer").textContent=Math.max(0,vtimer).toFixed(2);
+document.getElementById("views").textContent=views.toLocaleString();
+
+if(views>=1000000){
+running=false;
+lives=Math.max(0,lives-1);
+document.getElementById("lives").textContent="❤️".repeat(lives);
+save();
+speak("One million views. The ghost has found you.");
+document.getElementById("vstatus").textContent="💀 ONE MILLION! GAME OVER!";
+return;
+}
+
+if(vtimer<=0){
+running=false;
+if(hovering){
+vloggerLevel++;
+save();
+document.getElementById("vstatus").textContent="🏆 SURVIVED! LEVEL UP!";
+speak("You survived the ghost train.");
+}else{
+lives=Math.max(0,lives-1);
+document.getElementById("lives").textContent="❤️".repeat(lives);
+save();
+document.getElementById("vstatus").textContent="💀 MISSED THE PLOT! LIFE LOST!";
+}
+return;
+}
+requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+}
+
+document.getElementById("plot").addEventListener("pointermove",function(e){
+if(!running)return;
+let rect=this.getBoundingClientRect();
+let x=(e.clientX-rect.left)/rect.width;
+let y=(e.clientY-rect.top)/rect.height;
+
+hovering=Math.abs(x-plotX)<.055&&Math.abs(y-plotY)<.09;
+
+document.getElementById("vstatus").textContent=
+hovering?"🎯 EXACT PLOT! HOLD YOUR CURSOR!":"FIND THE GOLDEN POINT!";
+});
+
+document.getElementById("plot").addEventListener("pointerleave",()=>{
+hovering=false;
+});
+
+restaurantLevel=Number(localStorage.getItem("ghostRestaurantLevel"))||1;
+vloggerLevel=Number(localStorage.getItem("ghostVloggerLevel"))||1;
+coins=Number(localStorage.getItem("ghostCoins"))||0;
+lives=Number(localStorage.getItem("ghostLives"))||3;
+
+updateHistory();
+renderRestaurant();
+</script>
+</body>
+</html>
